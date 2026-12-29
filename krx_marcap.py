@@ -19,10 +19,6 @@ elif os.path.exists(os.path.join(script_dir, 'marcap', 'data')):
 else:
     year_csv_dir = os.path.join(script_dir, 'data')
 
-USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0'
-
-import time
-
 headers = {
     'accept': 'application/json, text/javascript, */*; q=0.01',
     'referer': 'https://data.krx.co.kr/contents/MDC/MDI/mdiLoader/index.cmd?menuId=MDC0201',
@@ -30,12 +26,7 @@ headers = {
     'x-requested-with': 'XMLHttpRequest',
 }
 
-LOGIN_PAGE = "https://data.krx.co.kr/contents/MDC/COMS/client/MDCCOMS001.cmd"
-LOGIN_JSP = "https://data.krx.co.kr/contents/MDC/COMS/client/view/login.jsp?site=mdc"
-LOGIN_URL = "https://data.krx.co.kr/contents/MDC/COMS/client/MDCCOMS001D1.cmd"
-
 _global_session = None
-_session_expiry = 0
 
 def load_env():
     """Load env variables from .env file if it exists."""
@@ -55,79 +46,12 @@ def load_env():
                     key, val = line.split('=', 1)
                     os.environ[key.strip()] = val.strip().strip('"').strip("'")
 
-def warmup_krx_session(session):
-    session.get(LOGIN_PAGE, headers={"User-Agent": USER_AGENT}, timeout=15, verify=False)
-    session.get(
-        LOGIN_JSP,
-        headers={"User-Agent": USER_AGENT, "Referer": LOGIN_PAGE},
-        timeout=15,
-        verify=False
-    )
-
-def login_krx(login_id, login_pw, session):
-    warmup_krx_session(session)
-    payload = {
-        "mbrNm": "",
-        "telNo": "",
-        "di": "",
-        "certType": "",
-        "mbrId": login_id,
-        "pw": login_pw,
-    }
-    headers_login = {"User-Agent": USER_AGENT, "Referer": LOGIN_PAGE}
-    resp = session.post(LOGIN_URL, data=payload, headers=headers_login, timeout=15, verify=False)
-    
-    try:
-        data = resp.json()
-    except Exception as e:
-        print(f"Failed to parse login response: {e}")
-        return False
-        
-    error_code = data.get("_error_code", "")
-    error_message = data.get("_error_message", "")
-
-    if error_code == "CD010":
-        print("⚠️ KRX 비밀번호 변경이 필요합니다.")
-        print(f"   오류 메시지: {error_message}")
-        print("   https://www.krx.co.kr 에서 비밀번호를 변경한 후 다시 시도하세요.")
-        return False
-
-    if error_code == "CD011":
-        payload["skipDup"] = "Y"
-        resp = session.post(LOGIN_URL, data=payload, headers=headers_login, timeout=15, verify=False)
-        try:
-            data = resp.json()
-        except Exception:
-            return False
-        error_code = data.get("_error_code", "")
-
-    return error_code == "CD001"
-
 def get_session():
-    global _global_session, _session_expiry
-    load_env()
-    login_id = os.getenv("KRX_ID")
-    login_pw = os.getenv("KRX_PW")
-    
-    if not login_id or not login_pw:
-        print("Error: KRX_ID or KRX_PW is not set. Please set them in your environment variables or a .env file.")
-        return None
-        
-    if _global_session is not None and time.time() < _session_expiry:
-        return _global_session
-        
-    print("KRX 로그인 시도 중...")
-    session = requests.Session()
-    session.headers.update(headers)
-    
-    if login_krx(login_id, login_pw, session):
-        print("KRX 로그인 성공.")
-        _global_session = session
-        _session_expiry = time.time() + 3300  # 55 mins
-        return _global_session
-    else:
-        print("KRX 로그인 실패. ID/PW를 확인해 주세요.")
-        return None
+    global _global_session
+    if _global_session is None:
+        _global_session = requests.Session()
+        _global_session.headers.update(headers)
+    return _global_session
 
 def krx_marcap(date=None):
     '''
@@ -148,10 +72,7 @@ def krx_marcap(date=None):
     import urllib3
     urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
     
-    session = get_session()
-    if session is None:
-        return None
-    r = session.post(url, data=data, verify=False)
+    r = get_session().post(url, data=data, timeout=30, verify=False)
     
     # 응답 상태 코드 확인
     if r.status_code != 200:
@@ -223,6 +144,8 @@ if __name__ == "__main__":
             continue
         print(dt)
         df = krx_marcap(dt)
+        if df is None:
+            raise SystemExit(f"KRX 데이터 수집 실패: {dt.strftime('%Y-%m-%d')}")
         df.to_csv(fn, index=False, quoting=csv.QUOTE_ALL)
         print(fn)
     print('-' * 80)

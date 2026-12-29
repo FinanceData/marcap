@@ -26,10 +26,7 @@ jobs:
           uv pip install --system pandas numpy requests pyarrow
 
       - name: Run Update Script
-        env:
-          KRX_ID: ${{ secrets.KRX_ID }}
-          KRX_PW: ${{ secrets.KRX_PW }}
-          # START_YEAR is omitted to auto-default to current year in GHA environment
+        # START_YEAR is omitted to auto-default to current year in GHA environment
         run: |
           python krx_marcap.py
 
