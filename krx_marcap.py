@@ -120,8 +120,9 @@ if __name__ == "__main__":
         start_date = f"{start_year_env}-01-01"
         start_year = int(start_year_env)
     elif os.environ.get("GITHUB_ACTIONS"):
-        # Default to current year in GitHub Actions to run quickly
-        current_year = datetime.today().year
+        # Default to current year in GitHub Actions to run quickly.
+        # 연초 10일간은 전년도부터 수집하여 연말 데이터 누락을 방지
+        current_year = (datetime.today() - timedelta(days=10)).year
         start_date = f"{current_year}-01-01"
         start_year = current_year
     else:
@@ -163,6 +164,8 @@ if __name__ == "__main__":
             continue
         df_marcap = pd.concat(df_list, sort=False)
         df_marcap = df_marcap.dropna(subset=['Volume'])
+        if df_marcap.empty: # 휴장일만 있는 경우 (연초)
+            continue
         
         # 문자열 컬럼을 명시적으로 문자열로 변환 (parquet 저장 시 타입 오류 방지)
         str_cols = ['Code', 'Name', 'Dept', 'ChangeCode', 'Market', 'MarketId']
